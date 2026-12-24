@@ -1,83 +1,34 @@
-# Updates the CompressO cask to a published release of CompressO: its version & the SHA256 of the
-# two DMGs attached to that release (the files people download, so the checksums always match),
-# from templates/compresso.rb.template. Writes Casks/compresso.rb & a versioned copy,
-# Casks/compresso@<version>.rb, and commits them. Run it from the Actions tab (Update CompressO ->
-# Run workflow) once the release is published.
 name: Update CompressO
 
 on:
   workflow_dispatch:
     inputs:
+      beta:
+        description: Update only compresso@beta from a published GitHub beta prerelease
+        type: boolean
+        default: false
       version:
-        description: Version to update to, e.g. 4.0.0 (empty for the latest release)
+        description: Optional exact tag (leave blank for latest in selected channel)
+        type: string
         required: false
         default: ""
 
 permissions:
   contents: write
 
-env:
-  APP_REPO: codeforreal1/compressO
+concurrency: update-compresso-casks
 
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      # Only published releases: a draft's files cannot be downloaded by Homebrew users
-      - name: Find the release
+      - name: Verify release and generate casks
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$INPUT_VERSION" ]; then
-            version=$(gh api "repos/$APP_REPO/releases/tags/$INPUT_VERSION" --jq .tag_name) || {
-              echo "::error::No published release $INPUT_VERSION in $APP_REPO."
-              exit 1
-            }
-          else
-            version=$(gh api "repos/$APP_REPO/releases/latest" --jq .tag_name)
-          fi
-          echo "Version: $version"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-
-      # The SHA256 GitHub keeps for each release file (the files Homebrew downloads); a DMG is only
-      # downloaded & hashed here if GitHub has none for it (files uploaded before mid-2025)
-      - name: Read the checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          assets=$(gh api "repos/$APP_REPO/releases/tags/$VERSION" --jq '.assets')
-          for arch in aarch64 x64; do
-            name="CompressO_${VERSION}_${arch}.dmg"
-            digest=$(echo "$assets" | jq -r --arg name "$name" '.[] | select(.name == $name) | .digest // "none"')
-            if [ -z "$digest" ]; then
-              echo "::error::$name is not in the $VERSION release."
-              exit 1
-            fi
-            if [ "$digest" = none ]; then
-              echo "GitHub has no SHA256 for $name, downloading it"
-              gh release download "$VERSION" -R "$APP_REPO" -D dmgs -p "$name"
-              sha256=$(sha256sum "dmgs/$name" | cut -d ' ' -f 1)
-            else
-              sha256=${digest#sha256:}
-            fi
-            echo "$name: $sha256"
-            echo "SHA256_$arch=$sha256" >> "$GITHUB_ENV"
-          done
-
-      - name: Write the casks
-        run: |
-          arm64=$SHA256_aarch64
-          x64=$SHA256_x64
-          sed -e "s/{{VERSION}}/$VERSION/g" -e "s/{{ARM64_SHA256}}/$arm64/g" -e "s/{{X64_SHA256}}/$x64/g" \
-            templates/compresso.rb.template > Casks/compresso.rb
-          sed "s/cask \"compresso\"/cask \"compresso@$VERSION\"/" Casks/compresso.rb \
-            > "Casks/compresso@$VERSION.rb"
-          ruby -c Casks/compresso.rb
-          ruby -c "Casks/compresso@$VERSION.rb"
-          cat Casks/compresso.rb
+          BETA: ${{ inputs.beta }}
+        run: bash scripts/update-casks.sh
 
       - name: Commit
         run: |

@@ -1,5 +1,5 @@
 # AUTO-GENERATED FILE. DO NOT EDIT!
-cask "compresso" do
+cask "{{TOKEN}}" do
   version "{{VERSION}}"
 
   on_arm do
@@ -16,6 +16,7 @@ cask "compresso" do
   desc "Compress any video/image into a tiny size"
   homepage "https://github.com/codeforreal1/compressO"
 
+  conflicts_with cask: "{{OTHER}}"
   depends_on macos: :ventura # macOS 13 or newer
 
   # Clears the quarantine flag macOS adds to downloaded apps
